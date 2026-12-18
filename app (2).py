@@ -13,7 +13,8 @@ st.set_page_config(
 )
 
 BASE_DIR = Path(__file__).parent
-BG_PATH = BASE_DIR / "assets" / "bg.gif"
+POSTER_PATH = BASE_DIR / "assets" / "bg.jpg"   # 영상이 로드되기 전 / 움직임 줄이기 설정일 때 보이는 정지 이미지
+VIDEO_PATH = BASE_DIR / "assets" / "bg.mp4"    # 보간해서 부드럽게 만든 배경 영상
 
 # ===========================================================================
 # 이벤트 설정 (여기만 고치면 내용이 바뀌어요)
@@ -51,8 +52,8 @@ TABS = [("home", "홈"), ("guide", "안내"), ("gifts", "선물"), ("notice", "�
 # 스타일
 # ===========================================================================
 @st.cache_resource
-def load_bg_base64() -> str:
-    return base64.b64encode(BG_PATH.read_bytes()).decode()
+def b64(path: Path) -> str:
+    return base64.b64encode(path.read_bytes()).decode()
 
 
 CSS = """
@@ -76,7 +77,7 @@ CSS = """
 /* 배경 (움직이는 GIF) */
 .stApp {
     background-color: var(--snow);
-    background-image: url("data:image/gif;base64,__BG__");
+    background-image: url("data:image/jpeg;base64,__BG__");
     background-size: cover;
     background-position: center center;
     background-repeat: no-repeat;
@@ -85,6 +86,13 @@ CSS = """
     color: var(--red-deep);
 }
 [data-testid="stAppViewContainer"], [data-testid="stMain"] { background: transparent !important; }
+
+/* 배경 영상 (화면에 고정, 콘텐츠 뒤) */
+.bgvid {
+    position: fixed; inset: 0; z-index: -1;
+    width: 100vw; height: 100vh; object-fit: cover;
+    pointer-events: none;
+}
 
 .block-container, [data-testid="stMainBlockContainer"] {
     position: relative; z-index: 1;
@@ -99,6 +107,7 @@ CSS = """
 @keyframes rise   { from { opacity: 0; transform: translateY(48px) scale(.95); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
     .dim, .st-key-hero, [class*="st-key-panel_"], .cell.new { animation: none !important; }
+    .bgvid { display: none; }
 }
 
 /* 배경 어둡게 + 흐리게 (패널 화면에서만) */
@@ -225,6 +234,7 @@ CSS = """
 /* ---------------- 세로 화면(모바일) ---------------- */
 @media (max-aspect-ratio: 1/1) {
     .stApp { background-size: 100% auto; background-position: center top; background-attachment: scroll; }
+    .bgvid { inset: 0 auto auto 0; width: 100%; height: auto; aspect-ratio: 1280 / 850; }
     .spacer { height: 66vw; }
     .tagline { font-size: 1.1rem; text-shadow: none; }
 }
@@ -242,8 +252,14 @@ html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"], 
 
 
 def inject_css() -> None:
-    css = CSS.replace("__BG__", load_bg_base64()).replace("__GRID__", str(GRID))
+    css = CSS.replace("__BG__", b64(POSTER_PATH)).replace("__GRID__", str(GRID))
     st.markdown(css, unsafe_allow_html=True)
+    # 화면을 바꿔도 같은 자리에 같은 내용이라 영상이 끊기지 않고 계속 재생돼요
+    st.markdown(
+        '<video class="bgvid" autoplay muted loop playsinline preload="auto" '
+        f'src="data:video/mp4;base64,{b64(VIDEO_PATH)}"></video>',
+        unsafe_allow_html=True,
+    )
 
 
 # ===========================================================================
