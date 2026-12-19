@@ -56,7 +56,7 @@ TABS = [("home", "홈"), ("guide", "안내"), ("gifts", "선물"), ("notice", "�
 # ===========================================================================
 def find_asset(name: str) -> Path | None:
     """assets 폴더 → 앱 폴더 → 하위 폴더 순서로 파일을 찾아요.
-    (GitHub에 올릴 때 폴더가 빠지거나 'bg (1).jpg' 처럼 이름이 바뀌어도 찾아요)"""
+    (GitHub에 올릴 때 폴더가 빠지거나 'bg (1).webp' 처럼 이름이 바뀌어도 찾아요)"""
     for folder in (BASE_DIR / "assets", BASE_DIR):
         if (folder / name).is_file():
             return folder / name
@@ -72,7 +72,7 @@ try:
 except ImportError:
     bg_data = None
 
-POSTER_PATH = find_asset("bg.jpg")   # 배경 이미지
+POSTER_PATH = find_asset("bg.webp")   # 배경 이미지
 MUSIC_PATH = find_asset("music.mp3")  # 배경음악 (없으면 음악 기능은 꺼져요)
 
 
@@ -370,7 +370,7 @@ FALLBACK_BG = "linear-gradient(180deg, #e45b76 0%, #fbc9b4 60%, #fdeee2 100%)"
 def inject_css() -> None:
     poster = get_poster()
     if poster:
-        bg = f'url("data:image/jpeg;base64,{poster}")'
+        bg = f'url("data:image/webp;base64,{poster}")'
     else:
         bg = FALLBACK_BG  # 이미지가 없어도 앱이 멈추지 않게 분홍 그라데이션으로 대신해요
     css = CSS.replace("__BG__", bg).replace("__GRID__", str(GRID))
