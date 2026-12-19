@@ -1,9 +1,11 @@
 import base64
 import html
+import json
 import random
 from pathlib import Path
 
 import streamlit as st
+import streamlit.components.v1 as components
 
 st.set_page_config(
     page_title="송이모지 크리스마스 선물빙고",
@@ -18,6 +20,8 @@ BASE_DIR = Path(__file__).parent
 # ===========================================================================
 # 이벤트 설정 (여기만 고치면 내용이 바뀌어요)
 # ===========================================================================
+MUSIC_VOLUME = 0.5   # 배경음악 볼륨 (0.0 ~ 1.0)
+
 TAGLINE = "크리스마스 기념하여 랜덤 선물상자 뽑기로 돌아옵니다."
 
 GRID = 5            # 빙고판 크기 (5 = 5x5)
@@ -70,6 +74,7 @@ except ImportError:
 
 POSTER_PATH = find_asset("bg.jpg")   # 영상이 뜨기 전 / '움직임 줄이기'일 때 보이는 정지 이미지
 VIDEO_PATH = find_asset("bg.mp4")    # 부드럽게 만든 배경 영상
+MUSIC_PATH = find_asset("music.mp3")  # 배경음악 (없으면 음악 기능은 꺼져요)
 
 
 @st.cache_resource
@@ -83,6 +88,14 @@ def get_poster() -> str | None:
     if bg_data is not None and getattr(bg_data, "POSTER_B64", ""):
         return "".join(bg_data.POSTER_B64.split())
     return b64(POSTER_PATH) if POSTER_PATH else None
+
+
+@st.cache_resource
+def get_music() -> str | None:
+    """bg_data.py(MUSIC_B64) → music.mp3 순서로 배경음악을 가져와요."""
+    if bg_data is not None and getattr(bg_data, "MUSIC_B64", ""):
+        return "".join(bg_data.MUSIC_B64.split())
+    return b64(MUSIC_PATH) if MUSIC_PATH else None
 
 
 @st.cache_resource
@@ -288,6 +301,65 @@ html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"], 
 """
 
 
+# 배경음악 (페이지 전체에서 한 번만 만들어서, 화면을 바꿔도 끊기지 않고 계속 반복돼요)
+MUSIC_JS = r"""
+(function () {
+  var a = document.createElement('audio');
+  a.id = 'sg-bgm'; a.loop = true; a.preload = 'auto'; a.volume = __VOL__;
+  a.src = '__SRC__';
+  document.body.appendChild(a);
+
+  var b = document.createElement('button');
+  b.id = 'sg-bgm-btn'; b.type = 'button';
+  b.setAttribute('aria-label', '배경음악 켜기/끄기');
+  b.style.cssText = 'position:fixed;top:14px;right:14px;z-index:2147483000;width:48px;height:48px;' +
+    'border-radius:50%;border:3px solid #8e2a3a;background:#fff1dc;font-size:22px;line-height:1;' +
+    'cursor:pointer;box-shadow:0 4px 0 #8e2a3a;padding:0;';
+  document.body.appendChild(b);
+
+  var off = false;   // 사용자가 직접 끈 경우에는 다시 자동으로 켜지 않아요
+  function sync() { b.textContent = a.paused ? '\uD83D\uDD07' : '\uD83D\uDD0A'; }
+  function start() {
+    if (off || !a.paused) return;
+    var p = a.play();
+    if (p && p.catch) p.catch(function () {});
+  }
+  a.addEventListener('play', sync);
+  a.addEventListener('pause', sync);
+  b.addEventListener('click', function () {
+    if (a.paused) { off = false; start(); } else { off = true; a.pause(); }
+  });
+
+  // 1) 들어오자마자 바로 재생 시도
+  start(); sync();
+  // 2) 브라우저가 막으면, 화면을 처음 누르거나 키를 누르는 순간 바로 재생
+  ['pointerdown', 'touchstart', 'keydown', 'click'].forEach(function (ev) {
+    document.addEventListener(ev, function (e) {
+      if (e.target && e.target.closest && e.target.closest('#sg-bgm-btn')) return;
+      start();
+    }, true);
+  });
+})();
+"""
+
+
+def background_music() -> None:
+    music = get_music()
+    if not music:
+        return
+    code = MUSIC_JS.replace("__VOL__", str(MUSIC_VOLUME)).replace(
+        "__SRC__", f"data:audio/mpeg;base64,{music}"
+    )
+    # 소리가 이 iframe 안에 갇히지 않도록, 실제 재생 코드는 부모 페이지에 심어요
+    components.html(
+        "<script>(function(){var d=window.parent.document;"
+        "if(d.getElementById('sg-bgm-script'))return;"
+        "var s=d.createElement('script');s.id='sg-bgm-script';"
+        f"s.textContent={json.dumps(code)};d.head.appendChild(s);}})();</script>",
+        height=0,
+    )
+
+
 FALLBACK_BG = "linear-gradient(180deg, #e45b76 0%, #fbc9b4 60%, #fdeee2 100%)"
 
 
@@ -307,6 +379,8 @@ def inject_css() -> None:
             f'src="data:video/mp4;base64,{video}"></video>',
             unsafe_allow_html=True,
         )
+
+    background_music()
 
     if not poster or not video:
         st.warning(
