@@ -13,8 +13,7 @@ st.set_page_config(
 )
 
 BASE_DIR = Path(__file__).parent
-POSTER_PATH = BASE_DIR / "assets" / "bg.jpg"   # 영상이 로드되기 전 / 움직임 줄이기 설정일 때 보이는 정지 이미지
-VIDEO_PATH = BASE_DIR / "assets" / "bg.mp4"    # 보간해서 부드럽게 만든 배경 영상
+
 
 # ===========================================================================
 # 이벤트 설정 (여기만 고치면 내용이 바뀌어요)
@@ -51,6 +50,23 @@ TABS = [("home", "홈"), ("guide", "안내"), ("gifts", "선물"), ("notice", "�
 # ===========================================================================
 # 스타일
 # ===========================================================================
+def find_asset(name: str) -> Path | None:
+    """assets 폴더 → 앱 폴더 → 하위 폴더 순서로 파일을 찾아요.
+    (GitHub에 올릴 때 폴더가 빠지거나 'bg (1).mp4' 처럼 이름이 바뀌어도 찾아요)"""
+    for folder in (BASE_DIR / "assets", BASE_DIR):
+        if (folder / name).is_file():
+            return folder / name
+    stem, suffix = Path(name).stem, Path(name).suffix
+    for hit in sorted(BASE_DIR.rglob(f"{stem}*{suffix}")):
+        if hit.is_file():
+            return hit
+    return None
+
+
+POSTER_PATH = find_asset("bg.jpg")   # 영상이 뜨기 전 / '움직임 줄이기'일 때 보이는 정지 이미지
+VIDEO_PATH = find_asset("bg.mp4")    # 부드럽게 만든 배경 영상
+
+
 @st.cache_resource
 def b64(path: Path) -> str:
     return base64.b64encode(path.read_bytes()).decode()
@@ -77,7 +93,7 @@ CSS = """
 /* 배경 (움직이는 GIF) */
 .stApp {
     background-color: var(--snow);
-    background-image: url("data:image/jpeg;base64,__BG__");
+    background-image: __BG__;
     background-size: cover;
     background-position: center center;
     background-repeat: no-repeat;
@@ -251,15 +267,31 @@ html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"], 
 """
 
 
+FALLBACK_BG = "linear-gradient(180deg, #e45b76 0%, #fbc9b4 60%, #fdeee2 100%)"
+
+
 def inject_css() -> None:
-    css = CSS.replace("__BG__", b64(POSTER_PATH)).replace("__GRID__", str(GRID))
+    if POSTER_PATH:
+        bg = f'url("data:image/jpeg;base64,{b64(POSTER_PATH)}")'
+    else:
+        bg = FALLBACK_BG  # 이미지가 없어도 앱이 멈추지 않게 분홍 그라데이션으로 대신해요
+    css = CSS.replace("__BG__", bg).replace("__GRID__", str(GRID))
     st.markdown(css, unsafe_allow_html=True)
+
     # 화면을 바꿔도 같은 자리에 같은 내용이라 영상이 끊기지 않고 계속 재생돼요
-    st.markdown(
-        '<video class="bgvid" autoplay muted loop playsinline preload="auto" '
-        f'src="data:video/mp4;base64,{b64(VIDEO_PATH)}"></video>',
-        unsafe_allow_html=True,
-    )
+    if VIDEO_PATH:
+        st.markdown(
+            '<video class="bgvid" autoplay muted loop playsinline preload="auto" '
+            f'src="data:video/mp4;base64,{b64(VIDEO_PATH)}"></video>',
+            unsafe_allow_html=True,
+        )
+
+    missing = [n for n, p in (("bg.jpg", POSTER_PATH), ("bg.mp4", VIDEO_PATH)) if p is None]
+    if missing:
+        st.warning(
+            f"배경 파일({', '.join(missing)})을 찾지 못했어요. "
+            "GitHub의 assets 폴더에 파일이 올라가 있는지 확인해 주세요."
+        )
 
 
 # ===========================================================================
