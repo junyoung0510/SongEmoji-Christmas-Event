@@ -56,7 +56,7 @@ TABS = [("home", "홈"), ("guide", "안내"), ("gifts", "선물"), ("notice", "�
 # ===========================================================================
 def find_asset(name: str) -> Path | None:
     """assets 폴더 → 앱 폴더 → 하위 폴더 순서로 파일을 찾아요.
-    (GitHub에 올릴 때 폴더가 빠지거나 'bg (1).mp4' 처럼 이름이 바뀌어도 찾아요)"""
+    (GitHub에 올릴 때 폴더가 빠지거나 'bg (1).jpg' 처럼 이름이 바뀌어도 찾아요)"""
     for folder in (BASE_DIR / "assets", BASE_DIR):
         if (folder / name).is_file():
             return folder / name
@@ -72,8 +72,7 @@ try:
 except ImportError:
     bg_data = None
 
-POSTER_PATH = find_asset("bg.jpg")   # 영상이 뜨기 전 / '움직임 줄이기'일 때 보이는 정지 이미지
-VIDEO_PATH = find_asset("bg.mp4")    # 부드럽게 만든 배경 영상
+POSTER_PATH = find_asset("bg.jpg")   # 배경 이미지
 MUSIC_PATH = find_asset("music.mp3")  # 배경음악 (없으면 음악 기능은 꺼져요)
 
 
@@ -96,14 +95,6 @@ def get_music() -> str | None:
     if bg_data is not None and getattr(bg_data, "MUSIC_B64", ""):
         return "".join(bg_data.MUSIC_B64.split())
     return b64(MUSIC_PATH) if MUSIC_PATH else None
-
-
-@st.cache_resource
-def get_video() -> str | None:
-    """bg_data.py → 파일 순서로 배경 영상을 가져와요."""
-    if bg_data is not None and getattr(bg_data, "VIDEO_B64", ""):
-        return "".join(bg_data.VIDEO_B64.split())
-    return b64(VIDEO_PATH) if VIDEO_PATH else None
 
 
 CSS = """
@@ -137,12 +128,6 @@ CSS = """
 }
 [data-testid="stAppViewContainer"], [data-testid="stMain"] { background: transparent !important; }
 
-/* 배경 영상 (화면에 고정, 콘텐츠 뒤) */
-.bgvid {
-    position: fixed; inset: 0; z-index: -1;
-    width: 100vw; height: 100vh; object-fit: cover;
-    pointer-events: none;
-}
 
 .block-container, [data-testid="stMainBlockContainer"] {
     position: relative; z-index: 1;
@@ -157,7 +142,6 @@ CSS = """
 @keyframes rise   { from { opacity: 0; transform: translateY(48px) scale(.95); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {
     .dim, .st-key-hero, [class*="st-key-panel_"], .cell.new { animation: none !important; }
-    .bgvid { display: none; }
 }
 
 /* 배경 어둡게 + 흐리게 (패널 화면에서만) */
@@ -169,7 +153,7 @@ CSS = """
 }
 
 /* ---------------- 첫 화면 ---------------- */
-.spacer { height: 67vh; }
+.spacer { height: 64vh; }
 .st-key-hero { gap: 1rem; animation: fadeup .7s ease-out; }
 .tagline {
     text-align: center; color: var(--red-deep);
@@ -284,8 +268,7 @@ CSS = """
 /* ---------------- 세로 화면(모바일) ---------------- */
 @media (max-aspect-ratio: 1/1) {
     .stApp { background-size: 100% auto; background-position: center top; background-attachment: scroll; }
-    .bgvid { inset: 0 auto auto 0; width: 100%; height: auto; aspect-ratio: 1280 / 850; }
-    .spacer { height: 66vw; }
+    .spacer { height: 58vw; }
     .tagline { font-size: 1.1rem; text-shadow: none; }
 }
 </style>
@@ -302,54 +285,75 @@ html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"], 
 
 
 # 배경음악 (페이지 전체에서 한 번만 만들어서, 화면을 바꿔도 끊기지 않고 계속 반복돼요)
+# 음악 파일이 없어도 오른쪽 위 🔇 버튼은 보여요. (누르면 "파일이 아직 없어요" 안내가 떠요)
 MUSIC_JS = r"""
 (function () {
-  var a = document.createElement('audio');
-  a.id = 'sg-bgm'; a.loop = true; a.preload = 'auto'; a.volume = __VOL__;
-  a.src = '__SRC__';
-  document.body.appendChild(a);
+  var SRC = '__SRC__';
+  var a = null;
+  if (SRC) {
+    a = document.createElement('audio');
+    a.id = 'sg-bgm'; a.loop = true; a.preload = 'auto'; a.volume = __VOL__;
+    a.src = SRC;
+    document.body.appendChild(a);
+  }
 
   var b = document.createElement('button');
   b.id = 'sg-bgm-btn'; b.type = 'button';
+  b.title = '배경음악 켜기/끄기';
   b.setAttribute('aria-label', '배경음악 켜기/끄기');
   b.style.cssText = 'position:fixed;top:14px;right:14px;z-index:2147483000;width:48px;height:48px;' +
     'border-radius:50%;border:3px solid #8e2a3a;background:#fff1dc;font-size:22px;line-height:1;' +
     'cursor:pointer;box-shadow:0 4px 0 #8e2a3a;padding:0;';
   document.body.appendChild(b);
 
-  var off = false;   // 사용자가 직접 끈 경우에는 다시 자동으로 켜지 않아요
-  function sync() { b.textContent = a.paused ? '\uD83D\uDD07' : '\uD83D\uDD0A'; }
+  var tip = document.createElement('div');
+  tip.id = 'sg-bgm-tip';
+  tip.style.cssText = 'position:fixed;top:72px;right:14px;z-index:2147483000;display:none;' +
+    'background:#fff1dc;color:#8e2a3a;border:3px solid #8e2a3a;border-radius:14px;' +
+    'padding:6px 12px;font-size:14px;font-family:Jua,sans-serif;box-shadow:0 3px 0 #8e2a3a;';
+  document.body.appendChild(tip);
+  var tipTimer = null;
+  function showTip(msg) {
+    tip.textContent = msg; tip.style.display = 'block';
+    clearTimeout(tipTimer);
+    tipTimer = setTimeout(function () { tip.style.display = 'none'; }, 2600);
+  }
+
+  var off = false;   // 사용자가 직접 끈 경우에는 다시 자동으로 켜지지 않아요
+  function sync() { b.textContent = (a && !a.paused) ? '\uD83D\uDD0A' : '\uD83D\uDD07'; }
   function start() {
-    if (off || !a.paused) return;
+    if (!a || off || !a.paused) return;
     var p = a.play();
     if (p && p.catch) p.catch(function () {});
   }
-  a.addEventListener('play', sync);
-  a.addEventListener('pause', sync);
+
   b.addEventListener('click', function () {
+    if (!a) { showTip('배경음악 파일이 아직 없어요'); return; }
     if (a.paused) { off = false; start(); } else { off = true; a.pause(); }
   });
 
-  // 1) 들어오자마자 바로 재생 시도
-  start(); sync();
-  // 2) 브라우저가 막으면, 화면을 처음 누르거나 키를 누르는 순간 바로 재생
-  ['pointerdown', 'touchstart', 'keydown', 'click'].forEach(function (ev) {
-    document.addEventListener(ev, function (e) {
-      if (e.target && e.target.closest && e.target.closest('#sg-bgm-btn')) return;
-      start();
-    }, true);
-  });
+  if (a) {
+    a.addEventListener('play', sync);
+    a.addEventListener('pause', sync);
+    // 1) 들어오자마자 바로 재생 시도
+    start();
+    // 2) 브라우저가 막으면, 화면을 처음 누르거나 키를 누르는 순간 바로 재생
+    ['pointerdown', 'touchstart', 'keydown', 'click'].forEach(function (ev) {
+      document.addEventListener(ev, function (e) {
+        if (e.target && e.target.closest && e.target.closest('#sg-bgm-btn')) return;
+        start();
+      }, true);
+    });
+  }
+  sync();
 })();
 """
 
 
 def background_music() -> None:
     music = get_music()
-    if not music:
-        return
-    code = MUSIC_JS.replace("__VOL__", str(MUSIC_VOLUME)).replace(
-        "__SRC__", f"data:audio/mpeg;base64,{music}"
-    )
+    src = f"data:audio/mpeg;base64,{music}" if music else ""
+    code = MUSIC_JS.replace("__VOL__", str(MUSIC_VOLUME)).replace("__SRC__", src)
     # 소리가 이 iframe 안에 갇히지 않도록, 실제 재생 코드는 부모 페이지에 심어요
     components.html(
         "<script>(function(){var d=window.parent.document;"
@@ -364,7 +368,7 @@ FALLBACK_BG = "linear-gradient(180deg, #e45b76 0%, #fbc9b4 60%, #fdeee2 100%)"
 
 
 def inject_css() -> None:
-    poster, video = get_poster(), get_video()
+    poster = get_poster()
     if poster:
         bg = f'url("data:image/jpeg;base64,{poster}")'
     else:
@@ -372,19 +376,11 @@ def inject_css() -> None:
     css = CSS.replace("__BG__", bg).replace("__GRID__", str(GRID))
     st.markdown(css, unsafe_allow_html=True)
 
-    # 화면을 바꿔도 같은 자리에 같은 내용이라 영상이 끊기지 않고 계속 재생돼요
-    if video:
-        st.markdown(
-            '<video class="bgvid" autoplay muted loop playsinline preload="auto" '
-            f'src="data:video/mp4;base64,{video}"></video>',
-            unsafe_allow_html=True,
-        )
-
     background_music()
 
-    if not poster or not video:
+    if not poster:
         st.warning(
-            "배경 데이터를 찾지 못했어요. bg_data.py 파일이 app.py와 같은 폴더(GitHub 맨 위)에 "
+            "배경 이미지를 찾지 못했어요. bg_data.py 파일이 app.py와 같은 폴더(GitHub 맨 위)에 "
             "올라가 있는지 확인해 주세요."
         )
 
