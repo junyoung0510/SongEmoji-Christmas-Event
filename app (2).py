@@ -63,6 +63,11 @@ def find_asset(name: str) -> Path | None:
     return None
 
 
+try:
+    import bg_data  # 이미지/영상이 문자로 들어 있는 파이썬 파일 (app.py와 같은 폴더)
+except ImportError:
+    bg_data = None
+
 POSTER_PATH = find_asset("bg.jpg")   # 영상이 뜨기 전 / '움직임 줄이기'일 때 보이는 정지 이미지
 VIDEO_PATH = find_asset("bg.mp4")    # 부드럽게 만든 배경 영상
 
@@ -70,6 +75,22 @@ VIDEO_PATH = find_asset("bg.mp4")    # 부드럽게 만든 배경 영상
 @st.cache_resource
 def b64(path: Path) -> str:
     return base64.b64encode(path.read_bytes()).decode()
+
+
+@st.cache_resource
+def get_poster() -> str | None:
+    """bg_data.py → 파일 순서로 정지 이미지를 가져와요."""
+    if bg_data is not None and getattr(bg_data, "POSTER_B64", ""):
+        return "".join(bg_data.POSTER_B64.split())
+    return b64(POSTER_PATH) if POSTER_PATH else None
+
+
+@st.cache_resource
+def get_video() -> str | None:
+    """bg_data.py → 파일 순서로 배경 영상을 가져와요."""
+    if bg_data is not None and getattr(bg_data, "VIDEO_B64", ""):
+        return "".join(bg_data.VIDEO_B64.split())
+    return b64(VIDEO_PATH) if VIDEO_PATH else None
 
 
 CSS = """
@@ -271,26 +292,26 @@ FALLBACK_BG = "linear-gradient(180deg, #e45b76 0%, #fbc9b4 60%, #fdeee2 100%)"
 
 
 def inject_css() -> None:
-    if POSTER_PATH:
-        bg = f'url("data:image/jpeg;base64,{b64(POSTER_PATH)}")'
+    poster, video = get_poster(), get_video()
+    if poster:
+        bg = f'url("data:image/jpeg;base64,{poster}")'
     else:
         bg = FALLBACK_BG  # 이미지가 없어도 앱이 멈추지 않게 분홍 그라데이션으로 대신해요
     css = CSS.replace("__BG__", bg).replace("__GRID__", str(GRID))
     st.markdown(css, unsafe_allow_html=True)
 
     # 화면을 바꿔도 같은 자리에 같은 내용이라 영상이 끊기지 않고 계속 재생돼요
-    if VIDEO_PATH:
+    if video:
         st.markdown(
             '<video class="bgvid" autoplay muted loop playsinline preload="auto" '
-            f'src="data:video/mp4;base64,{b64(VIDEO_PATH)}"></video>',
+            f'src="data:video/mp4;base64,{video}"></video>',
             unsafe_allow_html=True,
         )
 
-    missing = [n for n, p in (("bg.jpg", POSTER_PATH), ("bg.mp4", VIDEO_PATH)) if p is None]
-    if missing:
+    if not poster or not video:
         st.warning(
-            f"배경 파일({', '.join(missing)})을 찾지 못했어요. "
-            "GitHub의 assets 폴더에 파일이 올라가 있는지 확인해 주세요."
+            "배경 데이터를 찾지 못했어요. bg_data.py 파일이 app.py와 같은 폴더(GitHub 맨 위)에 "
+            "올라가 있는지 확인해 주세요."
         )
 
 
